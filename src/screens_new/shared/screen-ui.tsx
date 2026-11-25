@@ -1,6 +1,6 @@
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import {
     Pressable,
     ScrollView,
@@ -37,7 +37,7 @@ const clientBottomNavItems = [
   { route: '/profile', label: 'Perfil', ios: 'person.crop.circle.fill', icon: 'account_circle' },
 ] as const;
 
-export function Screen({ children, contentStyle, showBottomNav = false, showBrand = true, showDecorations = true, activeNavRoute }: { children: ReactNode; contentStyle?: ViewStyle; showBottomNav?: boolean; showBrand?: boolean; showDecorations?: boolean; activeNavRoute?: string }) {
+export function Screen({ children, contentStyle, refreshControl, showBottomNav = false, showBrand = true, showDecorations = true, activeNavRoute }: { children: ReactNode; contentStyle?: ViewStyle; refreshControl?: ReactElement; showBottomNav?: boolean; showBrand?: boolean; showDecorations?: boolean; activeNavRoute?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const { role, phone, email, businessName } = useLocalSearchParams<{
@@ -62,6 +62,7 @@ export function Screen({ children, contentStyle, showBottomNav = false, showBran
       <ScrollView
         contentContainerStyle={[styles.content, showBottomNav && styles.contentWithNav, contentStyle]}
         keyboardShouldPersistTaps="handled"
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
       >
         {showBrand ? (

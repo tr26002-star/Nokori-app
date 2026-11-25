@@ -2,7 +2,11 @@
   "expo": {
     "name": "NOKORY",
     "slug": "Nokori-app",
-    "version": "1.0.0",
+    "version": "1.0.1",
+    "runtimeVersion": "1.0.1",
+    "updates": {
+      "enabled": false
+    },
     "orientation": "portrait",
     "icon": "./logo/icon.png",
     "scheme": "nokoriapp",
@@ -12,6 +16,7 @@
     },
     "android": {
       "package": "com.nokory.app",
+      "versionCode": 3,
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
