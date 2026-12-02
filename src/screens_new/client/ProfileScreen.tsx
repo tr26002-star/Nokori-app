@@ -10,7 +10,7 @@ import {
   type AccountProfile,
 } from '@/services/account-api';
 import { logoutAccount } from '@/services/seller-auth-api';
-import { Eyebrow, Screen, SecondaryButton, palette } from '../shared/screen-ui';
+import { Eyebrow, Screen, palette } from '../shared/screen-ui';
 
 function SettingsRow({ icon, title, detail, onPress, tone = 'purple' }: { icon: 'checkmark.shield' | 'heart'; title: string; detail: string; onPress: () => void; tone?: 'purple' | 'green' }) {
   return (
@@ -118,17 +118,30 @@ export default function ProfileScreen() {
         </View>
       </View>
       {account ? (
-        <SecondaryButton
+        <Pressable
           accessibilityLabel={isSeller ? 'Cambiar foto del negocio' : 'Cambiar foto de perfil'}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: changingPhoto }}
+          android_ripple={{ color: palette.palePurple }}
           disabled={changingPhoto}
-          label={changingPhoto ? 'Guardando foto…' : 'Cambiar foto'}
           onPress={() => { void changePhoto(); }}
-        />
+          style={({ pressed }) => [
+            styles.profileAction,
+            styles.changePhotoButton,
+            pressed && !changingPhoto && styles.changePhotoPressed,
+          ]}
+        >
+          {changingPhoto
+            ? <ActivityIndicator color={palette.purple} size="small" />
+            : <SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={palette.purple} size={18} />}
+          <Text style={[styles.profileActionText, styles.changePhotoText]}>{changingPhoto ? 'Guardando foto…' : 'Cambiar foto'}</Text>
+        </Pressable>
       ) : null}
       {account?.hasApprovedBusiness ? (
-        <SecondaryButton
+        <Pressable
           accessibilityLabel={isSeller ? 'Cambiar a modo cliente' : 'Cambiar a modo negocio'}
-          label={isSeller ? 'Cambiar a modo cliente' : 'Cambiar a modo negocio'}
+          accessibilityRole="button"
+          android_ripple={{ color: '#E8D9F0' }}
           onPress={() => router.replace({
             pathname: '/explore',
             params: {
@@ -136,7 +149,15 @@ export default function ProfileScreen() {
               ...(phone ? { phone } : {}),
             },
           })}
-        />
+          style={({ pressed }) => [
+            styles.profileAction,
+            styles.switchModeButton,
+            pressed && styles.switchModePressed,
+          ]}
+        >
+          <SymbolView name={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' }} tintColor={palette.purpleDark} size={18} />
+          <Text style={styles.profileActionText}>{isSeller ? 'Cambiar a modo cliente' : 'Cambiar a modo negocio'}</Text>
+        </Pressable>
       ) : null}
       {account?.businessRequest?.status === 'pendiente' ? (
         <View style={styles.profileCard}>
@@ -226,6 +247,13 @@ const styles = StyleSheet.create({
   contact: { color: palette.muted, fontSize: 12, marginTop: 2 },
   rolePill: { alignSelf: 'flex-start', backgroundColor: '#F3EAF7', borderRadius: 9, marginTop: 6, paddingHorizontal: 9, paddingVertical: 3 },
   roleText: { color: palette.purple, fontSize: 10, fontWeight: '800' },
+  profileAction: { alignItems: 'center', borderColor: palette.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 8, height: 52, justifyContent: 'center', marginBottom: 12, overflow: 'hidden', width: '100%' },
+  changePhotoButton: { backgroundColor: palette.white },
+  changePhotoPressed: { backgroundColor: '#F8F4FA' },
+  changePhotoText: { color: palette.purple },
+  switchModeButton: { backgroundColor: palette.palePurple },
+  switchModePressed: { backgroundColor: '#E8D9F0' },
+  profileActionText: { color: palette.purpleDark, fontSize: 14, fontWeight: '500' },
   sectionLabel: { color: palette.text, fontSize: 15, fontWeight: '800', marginTop: 1 },
   sectionDescription: { color: palette.muted, fontSize: 12, lineHeight: 16, marginBottom: 14, marginTop: 4 },
   settingsCard: { backgroundColor: palette.white, borderColor: palette.border, borderRadius: 16, borderWidth: 1, padding: 14 },

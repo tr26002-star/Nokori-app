@@ -76,6 +76,22 @@ export type ClientReservationRow = {
   created_at: string;
 };
 
+export type SellerReservationPurchaseCodeRow = {
+  reservation_id: string;
+  purchase_code: string | null;
+};
+
+export type SellerReservationLookupRow = {
+  id: string;
+  ticket_code: string;
+  customer_name: string;
+  product_name: string;
+  packs: number;
+  pickup_start: string;
+  pickup_end: string;
+  status: ReservationRow['status'];
+};
+
 export type BusinessRow = {
   id: string;
   owner_id: string;
@@ -115,6 +131,7 @@ export type ProfileRow = {
   id: string;
   full_name: string;
   avatar_url: string | null;
+  purchase_code: string;
   created_at: string;
   updated_at: string;
 };
@@ -154,7 +171,8 @@ export type Database = {
       };
       profiles: {
         Row: ProfileRow;
-        Insert: Omit<ProfileRow, 'created_at' | 'updated_at'> & {
+        Insert: Omit<ProfileRow, 'created_at' | 'updated_at' | 'purchase_code'> & {
+          purchase_code?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -234,6 +252,14 @@ export type Database = {
       get_seller_reservations: {
         Args: Record<string, never>;
         Returns: ReservationRow[];
+      };
+      get_seller_reservation_purchase_codes: {
+        Args: Record<string, never>;
+        Returns: SellerReservationPurchaseCodeRow[];
+      };
+      search_seller_reservations_by_code: {
+        Args: { p_code: string };
+        Returns: SellerReservationLookupRow[];
       };
     };
     Views: Record<string, never>;

@@ -125,6 +125,33 @@ export async function getAuthenticatedClientEmail(): Promise<string> {
   return data.user.email;
 }
 
+export async function getAuthenticatedClientPurchaseCode(): Promise<string> {
+  const supabase = requireSupabase();
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) {
+    throw new Error('Inicia sesión para consultar tu código de compra.');
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('purchase_code')
+    .eq('id', authData.user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.purchase_code) {
+    throw new Error('No encontramos el código de compra de esta cuenta.');
+  }
+
+  const { data: currentSession, error: currentSessionError } = await supabase.auth.getSession();
+  if (currentSessionError) throw currentSessionError;
+  if (currentSession.session?.user.id !== authData.user.id) {
+    throw new Error('La sesión cambió. Vuelve a cargar tu código de compra.');
+  }
+
+  return data.purchase_code;
+}
+
 export async function getPersistedClientEmail(): Promise<string | null> {
   if (!hasSupabaseConfig()) return null;
   const { data, error } = await getSupabaseClient().auth.getSession();

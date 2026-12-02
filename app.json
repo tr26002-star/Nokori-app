@@ -54,7 +54,8 @@
         {
           "locationWhenInUsePermission": "Nokory utiliza tu ubicación para mostrar negocios y packs cercanos."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

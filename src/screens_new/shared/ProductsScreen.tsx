@@ -22,6 +22,24 @@ import { getNearbyProducts, type Product } from '@/services/products-api';
 import { productCategories } from './product-categories';
 import { Eyebrow, FormError, PageHeading, Panel, PrimaryButton, Screen, SecondaryButton, palette } from './screen-ui';
 
+async function obtenerUbicacion() {
+  const ultima = await Location.getLastKnownPositionAsync({
+    maxAge: 15_000,
+    requiredAccuracy: 150,
+  });
+  if (ultima) return ultima;
+
+  try {
+    return await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+  } catch {
+    return await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Low,
+    });
+  }
+}
+
 type RadiusKm = 2 | 3 | 5;
 
 const radiusOptions: RadiusKm[] = [2, 3, 5];
@@ -90,7 +108,7 @@ export default function ProductsScreen() {
   const router = useRouter();
   const { phone } = useLocalSearchParams<{ phone?: string }>();
   const { width: windowWidth } = useWindowDimensions();
-  const carouselCardWidth = Math.round(windowWidth * 0.85);
+  const carouselCardWidth = Math.min(windowWidth - 32, 400);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -122,14 +140,28 @@ export default function ProductsScreen() {
       return matchesCategory && matchesSearch;
     });
   }, [products, search, selectedCategory]);
-  const availableOfferCount = filteredProducts.filter((product) => product.quantity > 0).length;
-  const lastUnitProducts = useMemo(
-    () => filteredProducts.filter((product) => product.quantity > 0 && product.quantity <= 3),
+  const availableFilteredProducts = useMemo(
+    () => filteredProducts.filter((product) => product.quantity > 0),
     [filteredProducts],
   );
+  const availableOfferCount = availableFilteredProducts.length;
+  const categoryProductGroups = useMemo(
+    () => categories
+      .filter((category) => category !== 'Todas')
+      .map((category) => ({
+        category,
+        products: availableFilteredProducts.filter((product) => product.category === category),
+      }))
+      .filter((group) => group.products.length > 0),
+    [availableFilteredProducts, categories],
+  );
+  const lastUnitProducts = useMemo(
+    () => availableFilteredProducts.filter((product) => product.quantity <= 3),
+    [availableFilteredProducts],
+  );
   const nearestProducts = useMemo(
-    () => [...filteredProducts].sort((a, b) => (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE)),
-    [filteredProducts],
+    () => [...availableFilteredProducts].sort((a, b) => (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE)),
+    [availableFilteredProducts],
   );
   const availablePacks = availableProducts.reduce((total, product) => total + product.quantity, 0);
 
@@ -248,14 +280,12 @@ export default function ProductsScreen() {
         return;
       }
 
-      const currentLocation = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const currentLocation = await obtenerUbicacion();
       setLocation(currentLocation);
       setLocationIntro(false);
       setLocationError('');
     } catch (cause) {
-      console.error('Error al obtener la ubicación del cliente:', cause);
+      console.warn('Error al obtener la ubicación del cliente:', cause);
       setLocation(null);
       setLocationIntro(false);
       setLocationError('No se pudo obtener tu ubicación. Comprueba los permisos y vuelve a intentarlo.');
@@ -590,7 +620,16 @@ export default function ProductsScreen() {
         </View>
       ) : availableOfferCount > 0 ? (
         <View>
-          {renderProductCarousel(filteredProducts)}
+          <View style={styles.carouselSection}>
+            <Text style={styles.sectionTitle}>Explorar por categoría</Text>
+            <Text style={styles.sectionSubtitle}>Desliza cada carrusel para descubrir más productos</Text>
+            {categoryProductGroups.map(({ category, products: categoryProducts }) => (
+              <View key={category} style={styles.categorySection}>
+                <Text style={styles.categorySectionTitle}>{category}</Text>
+                {renderProductCarousel(categoryProducts)}
+              </View>
+            ))}
+          </View>
           {lastUnitProducts.length > 0 ? (
             <View style={styles.carouselSection}>
               <Text style={styles.sectionTitle}>Últimas unidades</Text>
@@ -726,6 +765,8 @@ const styles = StyleSheet.create({
   refreshButton: { alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 5, minHeight: 34, paddingHorizontal: 3 },
   refreshText: { color: palette.purple, fontSize: 11, fontWeight: '700' },
   carouselSection: { marginTop: 16 },
+  categorySection: { marginTop: 14 },
+  categorySectionTitle: { color: palette.purpleDark, fontSize: 16, fontWeight: '800' },
   carouselScroller: { marginHorizontal: -18 },
   card: {
     backgroundColor: palette.white,

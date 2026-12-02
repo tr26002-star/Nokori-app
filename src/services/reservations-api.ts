@@ -1,6 +1,11 @@
 import { getSupabaseClient, hasSupabaseConfig } from './supabase';
 import { getCurrentApprovedBusiness } from './account-api';
-import type { ClientReservationRow, ReservationBookingRow, ReservationRow } from './supabase.types';
+import type {
+  ClientReservationRow,
+  ReservationBookingRow,
+  ReservationRow,
+  SellerReservationLookupRow,
+} from './supabase.types';
 
 export type ReservationStatus = 'pending' | 'delivered' | 'cancelled' | 'not_collected';
 
@@ -170,6 +175,59 @@ export async function getSellerReservations(): Promise<Reservation[]> {
     throw new Error('La sesión cambió. Vuelve a cargar las reservas del negocio.');
   }
   return (data || []).map(toReservation);
+}
+
+export async function getSellerReservationPurchaseCodes(): Promise<Record<string, string>> {
+  const supabase = requireSupabase();
+  if (!await getCurrentApprovedBusiness()) {
+    throw new Error('Solo un negocio aprobado puede consultar los códigos de sus reservas.');
+  }
+  const { data: initialSession, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const userId = initialSession.session?.user.id;
+  if (!userId) throw new Error('Inicia sesión con tu cuenta de vendedor para consultar estos códigos.');
+
+  const { data, error } = await supabase.rpc('get_seller_reservation_purchase_codes');
+  if (error) throw error;
+
+  const { data: currentSession, error: currentSessionError } = await supabase.auth.getSession();
+  if (currentSessionError) throw currentSessionError;
+  if (currentSession.session?.user.id !== userId) {
+    throw new Error('La sesión cambió. Vuelve a cargar los códigos de las reservas.');
+  }
+
+  return (data || []).reduce<Record<string, string>>(
+    (codes, row) => {
+      if (row.purchase_code) codes[row.reservation_id] = row.purchase_code;
+      return codes;
+    },
+    {},
+  );
+}
+
+export async function searchSellerReservationsByCode(code: string): Promise<SellerReservationLookupRow[]> {
+  const supabase = requireSupabase();
+  if (!await getCurrentApprovedBusiness()) {
+    throw new Error('Solo un negocio aprobado puede buscar sus reservas.');
+  }
+  const { data: initialSession, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const userId = initialSession.session?.user.id;
+  if (!userId) throw new Error('Inicia sesión con tu cuenta de vendedor para buscar reservas.');
+
+  const normalizedCode = code.trim().replace(/^#/, '').toUpperCase();
+  const { data, error } = await supabase.rpc('search_seller_reservations_by_code', {
+    p_code: normalizedCode,
+  });
+  if (error) throw error;
+
+  const { data: currentSession, error: currentSessionError } = await supabase.auth.getSession();
+  if (currentSessionError) throw currentSessionError;
+  if (currentSession.session?.user.id !== userId) {
+    throw new Error('La sesión cambió. Vuelve a buscar la reserva.');
+  }
+
+  return data || [];
 }
 
 export async function markReservationAsDelivered(id: string): Promise<Reservation[]> {
