@@ -124,6 +124,8 @@ export default function ProductDetailScreen() {
     && quoteError.packs === quantity
     ? quoteError.message
     : '';
+  const displayedTotal = currentQuote?.totalPaid
+    ?? (product ? Math.round(product.price * quantity * 100) / 100 : 0);
 
   async function confirmReservation() {
     if (!product || product.quantity < 1 || booking || !currentQuote) return;
@@ -370,7 +372,7 @@ export default function ProductDetailScreen() {
                 </Pressable>
               </View>
               <Text style={styles.subtotal}>
-                Total: {currentQuote ? `$${currentQuote.totalPaid.toFixed(2)}` : 'Calculando…'}
+                Total: ${displayedTotal.toFixed(2)}
               </Text>
               {currentQuoteError && !currentQuote ? (
                 <Text accessibilityRole="alert" style={styles.errorText}>{currentQuoteError}</Text>

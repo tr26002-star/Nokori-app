@@ -12,6 +12,7 @@ import {
 import { sendSupportComment } from '@/services/support-api';
 import { formatSalvadoranNationalPhone } from '@/services/phone';
 import { getCurrentApprovedBusiness } from '@/services/account-api';
+import { getAuthenticatedClientPurchaseCode } from '@/services/client-auth-api';
 import { Eyebrow, PageHeading, Panel, Screen, palette } from './screen-ui';
 
 const COMMENT_MAX_LENGTH = 5000;
@@ -28,6 +29,9 @@ export default function SupportScreen() {
     role?: string;
   }>();
   const [verifiedSeller, setVerifiedSeller] = useState<boolean | null>(null);
+  const [purchaseCodeState, setPurchaseCodeState] = useState<
+    { status: 'loading' } | { status: 'loaded'; code: string } | { status: 'error'; message: string }
+  >({ status: 'loading' });
   const role = requestedRole === 'seller'
     ? verifiedSeller === null
       ? null
@@ -65,6 +69,25 @@ export default function SupportScreen() {
       });
     return () => { active = false; };
   }, [requestedRole]);
+
+  useEffect(() => {
+    let active = true;
+    if (role !== 'client') return () => { active = false; };
+    void getAuthenticatedClientPurchaseCode()
+      .then((code) => {
+        if (active) setPurchaseCodeState({ status: 'loaded', code });
+      })
+      .catch((cause) => {
+        if (active) {
+          setPurchaseCodeState({
+            status: 'error',
+            message: cause instanceof Error ? cause.message : 'No se pudo cargar tu código de compra.',
+          });
+        }
+      });
+
+    return () => { active = false; };
+  }, [role]);
 
   function validateForm(): boolean {
     const nextErrors: SupportErrors = {};
@@ -130,6 +153,21 @@ export default function SupportScreen() {
         title="Centro de ayuda"
         description="Cuéntanos sobre una falla o una idea para mejorar Nokory. Revisaremos tu comentario."
       />
+
+      {role === 'client' ? (
+        <Panel>
+          <Text style={styles.sectionTitle}>Tu código de compra</Text>
+          {purchaseCodeState.status === 'loading' ? (
+            <ActivityIndicator color={palette.purple} size="small" />
+          ) : purchaseCodeState.status === 'loaded' ? (
+            <Text selectable style={styles.purchaseCode}>{purchaseCodeState.code}</Text>
+          ) : (
+            <Text accessibilityRole="alert" style={styles.purchaseCodeError}>
+              {purchaseCodeState.message}
+            </Text>
+          )}
+        </Panel>
+      ) : null}
 
       <Panel>
         <Text style={styles.sectionTitle}>Enviar un comentario</Text>
@@ -280,6 +318,13 @@ export default function SupportScreen() {
 
 const styles = StyleSheet.create({
   sectionTitle: { color: palette.purpleDark, fontSize: 16, fontWeight: '800', marginBottom: 14 },
+  purchaseCode: {
+    color: palette.purpleDark,
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  purchaseCodeError: { color: '#B23B45', fontSize: 13, lineHeight: 18 },
   fieldLabel: { color: palette.text, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 4 },
   input: {
     backgroundColor: palette.white,

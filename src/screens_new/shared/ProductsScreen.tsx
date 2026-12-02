@@ -6,18 +6,39 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   ActivityIndicator,
+  FlatList,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { getCurrentBusinessRequest } from '@/services/account-api';
 import { getNearbyProducts, type Product } from '@/services/products-api';
 import { productCategories } from './product-categories';
 import { Eyebrow, FormError, PageHeading, Panel, PrimaryButton, Screen, SecondaryButton, palette } from './screen-ui';
+
+async function obtenerUbicacion() {
+  const ultima = await Location.getLastKnownPositionAsync({
+    maxAge: 15_000,
+    requiredAccuracy: 150,
+  });
+  if (ultima) return ultima;
+
+  try {
+    return await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+  } catch {
+    return await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Low,
+    });
+  }
+}
 
 type RadiusKm = 2 | 3 | 5;
 
@@ -28,10 +49,11 @@ function formatDistance(distanceKm: number | null): string {
 }
 
 function ProductCard({ product, onPress }: { product: Product; onPress: () => void }) {
+  const availability = product.quantity === 1 ? '1 disponible' : `${product.quantity} disponibles`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${product.name}, ${product.quantity > 0 ? `${product.quantity} unidades disponibles` : 'agotado'}, ${formatDistance(product.distanceKm)}, $${product.price.toFixed(2)}`}
+      accessibilityLabel={`${product.name}, ${availability}, ${formatDistance(product.distanceKm)}, $${product.price.toFixed(2)}`}
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
@@ -46,9 +68,6 @@ function ProductCard({ product, onPress }: { product: Product; onPress: () => vo
       <View style={styles.cardBody}>
         <View style={styles.cardTopline}>
           <Text style={styles.category}>{product.category}</Text>
-          <Text style={[styles.quantity, product.quantity === 0 && styles.soldOutText]}>
-            {product.quantity > 0 ? `${product.quantity} disponibles` : 'Agotado'}
-          </Text>
         </View>
         <Text style={styles.productName}>{product.name}</Text>
         <Text style={styles.description}>{product.description}</Text>
@@ -57,7 +76,10 @@ function ProductCard({ product, onPress }: { product: Product; onPress: () => vo
             <SymbolView name={{ ios: 'mappin', android: 'location_on', web: 'location_on' }} tintColor={palette.green} size={15} />
             <Text numberOfLines={1} style={styles.seller}>{product.sellerName}</Text>
           </View>
-          <Text style={styles.price}>${product.price.toFixed(2)}</Text>
+          <View style={styles.priceAvailability}>
+            <Text numberOfLines={1} style={styles.price}>${product.price.toFixed(2)}</Text>
+            <Text numberOfLines={1} style={styles.quantity}>{availability}</Text>
+          </View>
         </View>
         <Text style={styles.pickup}>
           {product.distanceKm === null ? '' : `${formatDistance(product.distanceKm)} · `}
@@ -85,6 +107,8 @@ function BusinessApprovalBanner() {
 export default function ProductsScreen() {
   const router = useRouter();
   const { phone } = useLocalSearchParams<{ phone?: string }>();
+  const { width: windowWidth } = useWindowDimensions();
+  const carouselCardWidth = Math.min(windowWidth - 32, 400);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -116,14 +140,28 @@ export default function ProductsScreen() {
       return matchesCategory && matchesSearch;
     });
   }, [products, search, selectedCategory]);
-  const availableOfferCount = filteredProducts.filter((product) => product.quantity > 0).length;
-  const lastUnitProducts = useMemo(
-    () => filteredProducts.filter((product) => product.quantity > 0 && product.quantity <= 3),
+  const availableFilteredProducts = useMemo(
+    () => filteredProducts.filter((product) => product.quantity > 0),
     [filteredProducts],
   );
+  const availableOfferCount = availableFilteredProducts.length;
+  const categoryProductGroups = useMemo(
+    () => categories
+      .filter((category) => category !== 'Todas')
+      .map((category) => ({
+        category,
+        products: availableFilteredProducts.filter((product) => product.category === category),
+      }))
+      .filter((group) => group.products.length > 0),
+    [availableFilteredProducts, categories],
+  );
+  const lastUnitProducts = useMemo(
+    () => availableFilteredProducts.filter((product) => product.quantity <= 3),
+    [availableFilteredProducts],
+  );
   const nearestProducts = useMemo(
-    () => [...filteredProducts].sort((a, b) => (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE)),
-    [filteredProducts],
+    () => [...availableFilteredProducts].sort((a, b) => (a.distanceKm ?? Number.MAX_VALUE) - (b.distanceKm ?? Number.MAX_VALUE)),
+    [availableFilteredProducts],
   );
   const availablePacks = availableProducts.reduce((total, product) => total + product.quantity, 0);
 
@@ -242,14 +280,12 @@ export default function ProductsScreen() {
         return;
       }
 
-      const currentLocation = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const currentLocation = await obtenerUbicacion();
       setLocation(currentLocation);
       setLocationIntro(false);
       setLocationError('');
     } catch (cause) {
-      console.error('Error al obtener la ubicación del cliente:', cause);
+      console.warn('Error al obtener la ubicación del cliente:', cause);
       setLocation(null);
       setLocationIntro(false);
       setLocationError('No se pudo obtener tu ubicación. Comprueba los permisos y vuelve a intentarlo.');
@@ -323,15 +359,19 @@ export default function ProductsScreen() {
 
   function renderProductCarousel(items: Product[]) {
     return (
-      <ScrollView
-        horizontal
+      <FlatList
+        data={items}
         decelerationRate="fast"
-        contentContainerStyle={styles.carouselList}
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-      >
-        {items.map((product) => (
-          <View key={product.id} style={styles.carouselCard}>
+        getItemLayout={(_, index) => ({
+          length: carouselCardWidth,
+          offset: 16 + (carouselCardWidth + 12) * index,
+          index,
+        })}
+        keyExtractor={(product) => product.id}
+        horizontal
+        contentContainerStyle={{ gap: 12, paddingBottom: 18, paddingHorizontal: 16, paddingTop: 12 }}
+        renderItem={({ item: product }) => (
+          <View style={{ width: carouselCardWidth }}>
             <ProductCard
               onPress={() => router.push({
                 pathname: '/product',
@@ -345,8 +385,11 @@ export default function ProductsScreen() {
               product={product}
             />
           </View>
-        ))}
-      </ScrollView>
+        )}
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={carouselCardWidth + 12}
+        style={styles.carouselScroller}
+      />
     );
   }
 
@@ -382,7 +425,20 @@ export default function ProductsScreen() {
   }
 
   return (
-    <Screen contentStyle={styles.screenContent} showBottomNav showBrand={false} showDecorations={false}>
+    <Screen
+      contentStyle={styles.screenContent}
+      refreshControl={
+        <RefreshControl
+          colors={[palette.purple]}
+          onRefresh={() => { void loadProducts(true); }}
+          refreshing={refreshing}
+          tintColor={palette.purple}
+        />
+      }
+      showBottomNav
+      showBrand={false}
+      showDecorations={false}
+    >
       <Eyebrow>Cerca de ti</Eyebrow>
       <View style={styles.headingRow}>
         <View style={styles.headingCopy}>
@@ -564,7 +620,16 @@ export default function ProductsScreen() {
         </View>
       ) : availableOfferCount > 0 ? (
         <View>
-          {renderProductCarousel(filteredProducts)}
+          <View style={styles.carouselSection}>
+            <Text style={styles.sectionTitle}>Explorar por categoría</Text>
+            <Text style={styles.sectionSubtitle}>Desliza cada carrusel para descubrir más productos</Text>
+            {categoryProductGroups.map(({ category, products: categoryProducts }) => (
+              <View key={category} style={styles.categorySection}>
+                <Text style={styles.categorySectionTitle}>{category}</Text>
+                {renderProductCarousel(categoryProducts)}
+              </View>
+            ))}
+          </View>
           {lastUnitProducts.length > 0 ? (
             <View style={styles.carouselSection}>
               <Text style={styles.sectionTitle}>Últimas unidades</Text>
@@ -700,8 +765,9 @@ const styles = StyleSheet.create({
   refreshButton: { alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 5, minHeight: 34, paddingHorizontal: 3 },
   refreshText: { color: palette.purple, fontSize: 11, fontWeight: '700' },
   carouselSection: { marginTop: 16 },
-  carouselList: { gap: 13, paddingBottom: 18, paddingRight: 18, paddingTop: 12 },
-  carouselCard: { width: '88%' },
+  categorySection: { marginTop: 14 },
+  categorySectionTitle: { color: palette.purpleDark, fontSize: 16, fontWeight: '800' },
+  carouselScroller: { marginHorizontal: -18 },
   card: {
     backgroundColor: palette.white,
     borderColor: palette.border,
@@ -713,22 +779,23 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.06,
     shadowRadius: 8,
+    width: '100%',
   },
   cardPressed: { opacity: 0.88, transform: [{ scale: 0.99 }] },
   productImage: { backgroundColor: '#F4EFF9', height: 156, width: '100%' },
   imagePlaceholder: { alignItems: 'center', backgroundColor: '#F0F6E8', height: 128, justifyContent: 'center' },
   imagePlaceholderLabel: { color: '#54825D', fontSize: 11, fontWeight: '700', marginTop: 5 },
   cardBody: { padding: 14 },
-  cardTopline: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  cardTopline: { alignItems: 'center', flexDirection: 'row' },
   category: { color: palette.purple, flex: 1, fontSize: 10, fontWeight: '800', textTransform: 'uppercase' },
-  quantity: { color: '#54825D', fontSize: 10, fontWeight: '700' },
-  soldOutText: { color: '#A75252' },
   productName: { color: palette.text, fontSize: 17, fontWeight: '800', marginTop: 6 },
   description: { color: palette.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  cardFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  sellerRow: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 4, marginRight: 12 },
+  cardFooter: { alignItems: 'center', flexDirection: 'row', marginTop: 12 },
+  sellerRow: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 4, marginRight: 10, minWidth: 0 },
   seller: { color: palette.muted, flex: 1, fontSize: 11, fontWeight: '600' },
-  price: { color: palette.purpleDark, fontSize: 18, fontWeight: '900' },
+  priceAvailability: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, gap: 8, justifyContent: 'space-between' },
+  price: { color: palette.purpleDark, flexShrink: 1, fontSize: 18, fontWeight: '900' },
+  quantity: { color: '#54825D', flexShrink: 1, fontSize: 10, fontWeight: '700' },
   pickup: { color: palette.muted, fontSize: 10, marginTop: 6 },
   loading: { alignItems: 'center', gap: 11, paddingVertical: 38 },
   emptyCard: {

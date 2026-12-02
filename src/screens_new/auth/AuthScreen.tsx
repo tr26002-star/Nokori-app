@@ -14,6 +14,11 @@ import {
   loginClient,
   registerClient,
 } from '@/services/client-auth-api';
+import {
+  forgetClientEmail,
+  getRememberedClientEmail,
+  rememberClientEmail,
+} from '@/services/remembered-client-email';
 import { Checkbox, Eyebrow, Field, FormError, PageHeading, PrimaryButton, Screen, SecondaryButton, palette } from '../shared/screen-ui';
 
 export default function AuthScreen() {
@@ -21,6 +26,7 @@ export default function AuthScreen() {
   const [isRegistering, setIsRegistering] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [hasRememberedEmail, setHasRememberedEmail] = useState(false);
   const [password, setPassword] = useState('');
   const [profilePhoto, setProfilePhoto] = useState<ProfilePhoto | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -33,23 +39,47 @@ export default function AuthScreen() {
     void (async () => {
       try {
         const persistedEmail = await getPersistedClientEmail();
-        if (!active || !persistedEmail) return;
-        await completePendingProfilePhoto(persistedEmail);
-        if (active) {
-          router.replace({
-            pathname: '/explore',
-            params: {
-              role: 'client',
-              email: persistedEmail,
-            },
-          });
+        if (!active) return;
+        if (persistedEmail) {
+          await completePendingProfilePhoto(persistedEmail);
+          if (active) {
+            router.replace({
+              pathname: '/explore',
+              params: {
+                role: 'client',
+                email: persistedEmail,
+              },
+            });
+          }
+          return;
         }
       } catch (cause) {
         if (active) setError(getClientAuthErrorMessage(cause, 'No se pudo restaurar la sesión de cliente.'));
+        return;
+      }
+
+      try {
+        const rememberedEmail = await getRememberedClientEmail();
+        if (!active || !rememberedEmail) return;
+        setEmail(rememberedEmail);
+        setHasRememberedEmail(true);
+      } catch (cause) {
+        if (active) setError(getClientAuthErrorMessage(cause, 'No se pudo cargar el correo guardado.'));
       }
     })();
     return () => { active = false; };
   }, [router]);
+
+  async function clearRememberedEmail() {
+    try {
+      await forgetClientEmail();
+      setEmail('');
+      setHasRememberedEmail(false);
+      setError('');
+    } catch (cause) {
+      setError(getClientAuthErrorMessage(cause, 'No se pudo quitar el correo guardado.'));
+    }
+  }
 
   async function chooseProfilePhoto() {
     try {
@@ -119,6 +149,8 @@ export default function AuthScreen() {
         }
       } else {
         const authenticatedEmail = await loginClient(normalizedEmail, password);
+        await rememberClientEmail(authenticatedEmail);
+        setHasRememberedEmail(true);
         await completePendingProfilePhoto(authenticatedEmail);
         setPassword('');
         setShowPassword(false);
@@ -189,6 +221,17 @@ export default function AuthScreen() {
               placeholder="nombre@correo.com"
               value={email}
             />
+            {hasRememberedEmail ? (
+              <Pressable
+                accessibilityLabel="Cambiar o quitar el correo guardado"
+                accessibilityRole="button"
+                disabled={submitting}
+                onPress={() => { void clearRememberedEmail(); }}
+                style={styles.rememberedEmailAction}
+              >
+                <Text style={styles.rememberedEmailActionText}>Cambiar o quitar correo guardado</Text>
+              </Pressable>
+            ) : null}
             <View style={styles.passwordField}>
               <Text style={styles.fieldLabel}>Contraseña</Text>
               <TextInput
@@ -225,6 +268,17 @@ export default function AuthScreen() {
         ) : (
           <>
             <Field accessibilityLabel="Correo electrónico del cliente" autoCapitalize="none" autoComplete="email" keyboardType="email-address" label="Correo electrónico" onChangeText={setEmail} placeholder="nombre@correo.com" value={email} />
+            {hasRememberedEmail ? (
+              <Pressable
+                accessibilityLabel="Cambiar o quitar el correo guardado"
+                accessibilityRole="button"
+                disabled={submitting}
+                onPress={() => { void clearRememberedEmail(); }}
+                style={styles.rememberedEmailAction}
+              >
+                <Text style={styles.rememberedEmailActionText}>Cambiar o quitar correo guardado</Text>
+              </Pressable>
+            ) : null}
             <View style={styles.passwordField}>
               <Text style={styles.fieldLabel}>Contraseña</Text>
               <TextInput
@@ -278,7 +332,7 @@ export default function AuthScreen() {
         >
           <Text style={styles.switchLink}>{isRegistering ? 'Iniciar sesión' : 'Crear cuenta'}</Text>
         </Pressable>
-        <Text style={styles.privacy}>Tu cuenta y tus reservas se vinculan a tu sesión de Supabase.</Text>
+        <Text style={styles.privacy}>Tu cuenta y tus reservas se vinculan a tu sesión de Supabase. Solo guardamos tu correo en este dispositivo, nunca la contraseña.</Text>
       </View>
       <Text style={styles.note}>Usa tu correo y contraseña. El inicio de sesión no solicita códigos ni enlaces mágicos.</Text>
     </Screen>
@@ -293,6 +347,8 @@ const styles = StyleSheet.create({
   roleLabel: { color: '#63834F', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 3 },
   formTitle: { color: palette.purpleDark, fontSize: 22, fontWeight: '700' },
   fieldLabel: { color: palette.text, fontSize: 13, fontWeight: '700', marginBottom: 8 },
+  rememberedEmailAction: { alignSelf: 'flex-start', marginBottom: 13, marginTop: -10, minHeight: 32, justifyContent: 'center' },
+  rememberedEmailActionText: { color: palette.purple, fontSize: 12, fontWeight: '700' },
   success: { color: '#477344', fontSize: 12, lineHeight: 18, marginTop: 2 },
   passwordField: { marginBottom: 16, position: 'relative' },
   passwordInput: { backgroundColor: palette.white, borderColor: palette.border, borderRadius: 11, borderWidth: 1, color: palette.text, fontSize: 15, minHeight: 48, paddingHorizontal: 13, paddingRight: 48 },

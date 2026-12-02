@@ -1,7 +1,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,8 +17,9 @@ import {
   getClientReservations,
   type ClientReservation,
 } from '@/services/reservations-api';
+import { getAuthenticatedClientPurchaseCode } from '@/services/client-auth-api';
 import { getGoogleMapsUrl } from '@/services/maps';
-import { Eyebrow, Screen, palette } from '../shared/screen-ui';
+import { Eyebrow, Panel, Screen, palette } from '../shared/screen-ui';
 
 type ReservationTab = 'active' | 'history';
 
@@ -57,6 +58,10 @@ export default function ReservationsScreen() {
   const { phone } = useLocalSearchParams<{ phone?: string }>();
   const [selectedTab, setSelectedTab] = useState<ReservationTab>('active');
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
+  const [purchaseCode, setPurchaseCode] = useState<string | null>(null);
+  const [purchaseCodeLoading, setPurchaseCodeLoading] = useState(true);
+  const [purchaseCodeError, setPurchaseCodeError] = useState('');
+  const purchaseCodeRequestId = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -85,10 +90,33 @@ export default function ReservationsScreen() {
     }
   }, []);
 
+  const loadPurchaseCode = useCallback(async () => {
+    const requestId = purchaseCodeRequestId.current + 1;
+    purchaseCodeRequestId.current = requestId;
+    setPurchaseCodeLoading(true);
+    setPurchaseCode(null);
+    setPurchaseCodeError('');
+    try {
+      const code = await getAuthenticatedClientPurchaseCode();
+      if (requestId === purchaseCodeRequestId.current) setPurchaseCode(code);
+    } catch (cause) {
+      console.error('Error al cargar el código de compra del cliente:', cause);
+      if (requestId === purchaseCodeRequestId.current) {
+        setPurchaseCodeError(cause instanceof Error
+          ? cause.message
+          : 'No se pudo cargar tu código de compra.');
+      }
+    } finally {
+      if (requestId === purchaseCodeRequestId.current) setPurchaseCodeLoading(false);
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       void loadReservations();
-    }, [loadReservations])
+      void loadPurchaseCode();
+      return () => { purchaseCodeRequestId.current += 1; };
+    }, [loadPurchaseCode, loadReservations])
   );
 
   const activeReservations = useMemo(
@@ -181,6 +209,33 @@ export default function ReservationsScreen() {
     >
       <Eyebrow>TUS RESCATES</Eyebrow>
       <Text style={styles.title}>Mis reservas</Text>
+
+      <Panel style={styles.purchaseCodePanel}>
+        <Text style={styles.purchaseCodeHeading}>Tu código de compra</Text>
+        <Text style={styles.purchaseCodeHint}>
+          Muéstralo al negocio para identificar tus reservas.
+        </Text>
+        {purchaseCodeLoading ? (
+          <ActivityIndicator color={palette.purple} size="small" />
+        ) : purchaseCode ? (
+          <Text accessibilityLabel={`Tu código de compra: ${purchaseCode}`} selectable style={styles.purchaseCodeValue}>
+            {purchaseCode}
+          </Text>
+        ) : (
+          <View style={styles.purchaseCodeErrorContainer}>
+            <Text accessibilityRole="alert" style={styles.purchaseCodeError}>
+              {purchaseCodeError || 'No se pudo cargar tu código de compra.'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => { void loadPurchaseCode(); }}
+              style={styles.purchaseCodeRetry}
+            >
+              <Text style={styles.purchaseCodeRetryText}>Reintentar</Text>
+            </Pressable>
+          </View>
+        )}
+      </Panel>
 
       {/* Selector de pestañas idéntico a la referencia */}
       <View accessibilityRole="tablist" style={styles.tabs}>
@@ -477,6 +532,14 @@ export default function ReservationsScreen() {
 const styles = StyleSheet.create({
   screenContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32 },
   title: { color: palette.purpleDark, fontSize: 30, fontWeight: '700', lineHeight: 38, marginBottom: 28 },
+  purchaseCodePanel: { gap: 7 },
+  purchaseCodeHeading: { color: palette.purpleDark, fontSize: 16, fontWeight: '800' },
+  purchaseCodeHint: { color: palette.muted, fontSize: 12, lineHeight: 17 },
+  purchaseCodeValue: { color: palette.purple, fontSize: 20, fontWeight: '900', letterSpacing: 2 },
+  purchaseCodeErrorContainer: { alignItems: 'flex-start', gap: 8 },
+  purchaseCodeError: { color: '#B23B45', fontSize: 12, lineHeight: 17 },
+  purchaseCodeRetry: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 },
+  purchaseCodeRetryText: { color: palette.purple, fontSize: 13, fontWeight: '800' },
   tabs: { borderBottomColor: palette.border, borderBottomWidth: 1, flexDirection: 'row', gap: 20, marginBottom: 20 },
   tab: { alignItems: 'center', borderBottomColor: 'transparent', borderBottomWidth: 2, marginBottom: -1, minWidth: 76, paddingBottom: 12, paddingHorizontal: 3 },
   activeTab: { borderBottomColor: palette.purple },
